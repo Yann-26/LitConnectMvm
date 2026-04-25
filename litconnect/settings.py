@@ -3,6 +3,9 @@ import os
 import certifi
 import dj_database_url
 from dotenv import load_dotenv
+from botocore.config import Config
+
+import litconnect
 
 # Load environment variables from .env file
 load_dotenv()
@@ -16,7 +19,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Security
 SECRET_KEY = os.environ.get("SECRET_KEY", "django-insecure-default-key-for-dev")
-DEBUG = os.environ.get("DEBUG", "False") == "True"
+DEBUG = os.environ.get("DEBUG", "False") == "False"
 
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 if not DEBUG:
@@ -36,6 +39,7 @@ INSTALLED_APPS = [
     "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "main.apps.MainConfig",
+    "storages",
 ]
 
 MIDDLEWARE = [
@@ -128,6 +132,36 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
+# Configure S3 Storage for media files
+SUPABASE_BUCKET_NAME = os.environ.get("SUPABASE_BUCKET_NAME", "litconnect-mvm")
+SUPABASE_BUCKET_ENDPOINT_URL = os.environ.get("SUPABASE_BUCKET_ENDPOINT_URL")
+SUPABASE_BUCKET_ACCESS_KEY = os.environ.get("SUPABASE_BUCKET_ACCESS_KEY")
+SUPABASE_BUCKET_SECRET_KEY = os.environ.get("SUPABASE_BUCKET_SECRET_KEY")
+SUPABASE_BUCKET_REGION = os.environ.get("SUPABASE_BUCKET_REGION", "ap-southeast-1")
+
+
+# File Storage Settings using S3-compatible backend
+STORAGES = {
+    "default": {
+        "BACKEND": "litconnect.storage.SupabaseStorage",
+        "OPTIONS": {
+            "access_key": SUPABASE_BUCKET_ACCESS_KEY,
+            "secret_key": SUPABASE_BUCKET_SECRET_KEY,
+            "bucket_name": SUPABASE_BUCKET_NAME,
+            "endpoint_url": SUPABASE_BUCKET_ENDPOINT_URL,
+            "region_name": SUPABASE_BUCKET_REGION,
+            "querystring_auth": False,
+            "default_acl": None,  # Don't set ACL at all for Supabase
+            "file_overwrite": False,
+            "signature_version": "s3v4",  # Add this
+            "custom_domain": None,  # Don't use custom domain
+        },
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = "static/"
 # CRITICAL FIX: Set STATIC_ROOT
@@ -141,9 +175,6 @@ STATICFILES_DIRS = [
 # Media files (User-uploaded documents)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
-
-# WhiteNoise compression and caching
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
 # Supabase configuration for direct uploads (optional)
 SUPABASE_URL = os.environ.get("SUPABASE_URL")

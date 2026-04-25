@@ -3,9 +3,50 @@ import json
 from django.shortcuts import render
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+
+import os
+
+import supabase
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+
 from .models import Application
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
+from supabase import create_client
+
+
+if not SUPABASE_URL or not SUPABASE_KEY:
+    raise ValueError("Supabase credentials missing. Check your .env file.")
+
+
+def get_supabase():
+    return create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
+
+
+def get_signed_url(path):
+    """Generate fresh signed URL from Supabase"""
+    if not path:
+        return None
+
+    try:
+        # Extract the relative path from full path
+        # If path starts with /media/, strip it
+        if path.startswith("/media/"):
+            path = path[len("/media/") :]
+
+        supabase = get_supabase()
+
+        # Important: path should be just the key, like "documents/nrc/filename.pdf"
+        res = supabase.storage.from_("litconnect").create_signed_url(
+            path,
+            3600,  # 1 hour expiry
+        )
+        return res.get("signedURL") if res else None
+    except Exception as e:
+        print(f"Error generating signed URL: {e}")
+        return None
 
 
 # Helper function to check if user is staff
@@ -47,7 +88,6 @@ def submit_application(request):
 def get_applications(request):
     """Only logged-in staff can see the applicant list."""
     apps = []
-    # Fetch all applications
     for app in Application.objects.all().order_by("-created_at"):
         app_dict = {
             "id": str(app.id),
@@ -58,7 +98,7 @@ def get_applications(request):
             "course": app.course,
             "status": app.status,
             "created_at": app.created_at.isoformat(),
-            # The .url property automatically points to your Amazon S3 bucket
+            # Django's storage backend will generate proper URLs
             "nrc_url": app.nrc.url if app.nrc else None,
             "transcript_url": app.transcript.url if app.transcript else None,
             "photo_url": app.photo.url if app.photo else None,
@@ -67,6 +107,17 @@ def get_applications(request):
         apps.append(app_dict)
 
     return JsonResponse(apps, safe=False)
+
+
+def get_relative_path(file_field):
+    """Extract the relative path from a file field for Supabase."""
+    if not file_field:
+        return None
+
+    # Get the path relative to MEDIA_ROOT
+    # This might need adjustment based on how boto3 stores files
+    full_path = file_field.name  # This should give you the path in the bucket
+    return full_path
 
 
 @login_required
